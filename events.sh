@@ -18,7 +18,7 @@
 # <STAGE>_FAILED, Message is the last error that was logged).
 #
 # Events are written to the BuildPiper events panel file:
-#     /bp/execution_dir/<EXECUTION_TASK_ID>/<ACTIVITY_SUB_TASK_CODE>_output.json
+#     /bp/execution_dir/<EXECUTION_TASK_ID>/<activity_sub_task_code lowercased>_output.json
 #     {"events": {"NAME": {"status": "", "reason": "", "message": ""}}}
 #
 # Public functions
@@ -111,6 +111,7 @@ for line in sys.stdin.read().splitlines():
         continue
     name, status, reason, message = (line.split("\t", 3) + ["", "", "", ""])[:4]
     data["events"][name] = {"status": status, "reason": reason, "message": message}
+data["events_keys"] = list(data["events"].keys())
 with open(path, "w") as f:
     json.dump(data, f, indent=2)
 ' "$1"
@@ -119,11 +120,11 @@ with open(path, "w") as f:
 _events_jq_write() {
     # $1=file, stdin = tab separated events
     local file="$1" name status reason message
-    [ -f "${file}" ] || echo '{"events": {}}' > "${file}"
+    [ -f "${file}" ] || echo '{"events": {}, "events_keys": []}' > "${file}"
     while IFS=$'\t' read -r name status reason message; do
         [ -n "${name}" ] || continue
         jq --arg e "${name}" --arg s "${status}" --arg r "${reason}" --arg m "${message}" \
-            '.events[$e] = {status: $s, reason: $r, message: $m}' \
+            '.events[$e] = {status: $s, reason: $r, message: $m} | .events_keys = (.events | keys_unsorted)' \
             "${file}" > "${file}.tmp" && mv "${file}.tmp" "${file}" || return 1
     done
 }
@@ -134,7 +135,8 @@ events_publish() {
     local task_id="${EXECUTION_TASK_ID:-${GLOBAL_TASK_ID:-}}"
     local step_code="${EVENTS_STEP_CODE:-${ACTIVITY_SUB_TASK_CODE:-}}"
     local out_dir="${EVENTS_OUTPUT_DIR:-/bp/execution_dir}/${task_id}"
-    local out_file="${out_dir}/${step_code}_output.json"
+    # BuildPiper panel reads "<sub_task_code.lower()>_output.json" (hyphens kept).
+    local out_file="${out_dir}/$(printf '%s' "${step_code}" | tr '[:upper:]' '[:lower:]')_output.json"
 
     if [ -z "${task_id}" ] || [ -z "${step_code}" ]; then
         [ -n "${verbose}" ] && _events_log_error "[EVENTS] EXECUTION_TASK_ID/GLOBAL_TASK_ID or ACTIVITY_SUB_TASK_CODE is not set. Events cannot be published."
